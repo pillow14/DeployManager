@@ -44,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<IDeployTarget, UncDeployTarget>();
         services.AddScoped<IDeployTarget, FtpDeployTarget>();
         services.AddScoped<IDeployTarget, AzureKuduDeployTarget>();
+        services.AddScoped<IDeployTarget, WinRmIisDeployTarget>();
 
         services.AddScoped<IBackupManifestService, BackupManifestService>();
         services.AddScoped<IRollbackService, RollbackService>();

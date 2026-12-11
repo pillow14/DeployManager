@@ -5,5 +5,6 @@ public enum DeployTargetType
     IIS,
     AzureAppService,
     FTPS,
-    UNC
+    UNC,
+    IISRemote
 }

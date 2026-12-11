@@ -44,6 +44,10 @@ public class GetAllDeploySitesQueryHandler : IRequestHandler<GetAllDeploySitesQu
                 RootPath = s.RootPath,
                 PublicUrl = s.PublicUrl,
                 Username = s.Username,
+                ServerAddress = s.ServerAddress,
+                AppPoolName = s.AppPoolName,
+                WinRmPort = s.WinRmPort,
+                UseSsl = s.UseSsl,
                 IsActive = s.IsActive,
                 CreatedAt = s.CreatedAt,
                 UpdatedAt = s.UpdatedAt

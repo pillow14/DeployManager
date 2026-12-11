@@ -13,12 +13,31 @@ import { Modal } from '@/shared/ui/Modal'
 import { Button } from '@/shared/components/Button'
 import { Input } from '@/shared/components/Input'
 import { Select } from '@/shared/components/Select'
+import { Checkbox } from '@/shared/components/Checkbox'
 import { useDeploySites, useCreateDeploySite, useUpdateDeploySite, useDeleteDeploySite } from '@/shared/hooks/useDeploySites'
 import { useEnvironments } from '@/shared/hooks/useEnvironments'
 import type { DeploySite } from '@/shared/types/deploySite'
 import type { Column } from '@/shared/ui/Table'
 
-const TARGET_TYPES = ['IIS', 'AzureAppService', 'FTPS', 'UNC'] as const
+const TARGET_TYPES = ['IIS', 'AzureAppService', 'FTPS', 'UNC', 'IISRemote'] as const
+
+const TARGET_TYPE_LABELS: Record<string, string> = {
+  IIS: 'IIS',
+  AzureAppService: 'Azure App Service',
+  FTPS: 'FTPS',
+  UNC: 'UNC',
+  IISRemote: 'IIS Remoto (WinRM)',
+}
+
+function extractApiError(err: unknown): string | null {
+  const data = (err as { response?: { data?: { error?: string; details?: Record<string, string[]> } } })?.response?.data
+  if (!data) return null
+  if (data.details) {
+    const messages = Object.values(data.details).flat().filter(Boolean)
+    if (messages.length) return messages.join('\n')
+  }
+  return data.error ?? null
+}
 
 const siteSchema = z.object({
   code: z.string().min(1, 'El código es obligatorio'),
@@ -29,6 +48,25 @@ const siteSchema = z.object({
   publicUrl: z.string().optional(),
   username: z.string().optional(),
   password: z.string().optional(),
+  serverAddress: z.string().optional(),
+  appPoolName: z.string().optional(),
+  winRmPort: z.string().optional(),
+  useSsl: z.boolean().optional(),
+}).superRefine((data, ctx) => {
+  if (data.targetType !== 'IISRemote') return
+
+  if (!data.serverAddress?.trim()) {
+    ctx.addIssue({ code: 'custom', path: ['serverAddress'], message: 'El servidor es obligatorio' })
+  }
+  if (!data.appPoolName?.trim()) {
+    ctx.addIssue({ code: 'custom', path: ['appPoolName'], message: 'El application pool es obligatorio' })
+  }
+  if (!/^[a-zA-Z]:\\/.test(data.rootPath.trim())) {
+    ctx.addIssue({ code: 'custom', path: ['rootPath'], message: 'Use una ruta local de Windows, ej. C:\\inetpub\\miapp' })
+  }
+  if (data.winRmPort && (!/^\d+$/.test(data.winRmPort) || Number(data.winRmPort) < 1 || Number(data.winRmPort) > 65535)) {
+    ctx.addIssue({ code: 'custom', path: ['winRmPort'], message: 'Puerto inválido (1-65535)' })
+  }
 })
 
 type SiteForm = z.infer<typeof siteSchema>
@@ -48,9 +86,12 @@ export function SitesPage() {
   const [viewing, setViewing] = useState<DeploySite | null>(null)
 
   const {
-    register, handleSubmit, reset,
+    register, handleSubmit, reset, watch,
     formState: { errors },
   } = useForm<SiteForm>({ resolver: zodResolver(siteSchema) })
+
+  const targetType = watch('targetType')
+  const isRemote = targetType === 'IISRemote'
 
   const filteredSites = sites?.filter((s) => {
     if (filters.status === 'active' && !s.isActive) return false
@@ -63,26 +104,74 @@ export function SitesPage() {
     return true
   }) ?? []
 
-  const openCreate = () => { setEditing(null); reset({ code: '', name: '', environmentId: '', targetType: 'IIS', rootPath: '', publicUrl: '', username: '', password: '' }); setModalOpen(true) }
-  const openEdit = (site: DeploySite) => { setEditing(site); reset({ code: site.code, name: site.name, environmentId: site.environmentId, targetType: site.targetType, rootPath: site.rootPath, publicUrl: site.publicUrl ?? '', username: site.username ?? '', password: '' }); setModalOpen(true) }
+  const openCreate = () => {
+    setEditing(null)
+    reset({
+      code: '', name: '', environmentId: '', targetType: 'IIS', rootPath: '',
+      publicUrl: '', username: '', password: '',
+      serverAddress: '', appPoolName: '', winRmPort: '', useSsl: false,
+    })
+    setModalOpen(true)
+  }
+  const openEdit = (site: DeploySite) => {
+    setEditing(site)
+    reset({
+      code: site.code, name: site.name, environmentId: site.environmentId, targetType: site.targetType,
+      rootPath: site.rootPath, publicUrl: site.publicUrl ?? '', username: site.username ?? '', password: '',
+      serverAddress: site.serverAddress ?? '', appPoolName: site.appPoolName ?? '',
+      winRmPort: site.winRmPort?.toString() ?? '', useSsl: site.useSsl ?? false,
+    })
+    setModalOpen(true)
+  }
   const closeModal = () => { setModalOpen(false); setEditing(null) }
+
+  const toPayload = (data: SiteForm) => {
+    const remote = data.targetType === 'IISRemote'
+    return {
+      code: data.code,
+      name: data.name,
+      environmentId: data.environmentId,
+      targetType: data.targetType,
+      rootPath: data.rootPath,
+      publicUrl: data.publicUrl || undefined,
+      username: data.username || undefined,
+      password: data.password || undefined,
+      serverAddress: remote ? data.serverAddress || undefined : undefined,
+      appPoolName: remote ? data.appPoolName || undefined : undefined,
+      winRmPort: remote && data.winRmPort ? Number(data.winRmPort) : undefined,
+      useSsl: remote ? (data.useSsl ?? false) : false,
+    }
+  }
 
   const onSubmit = async (data: SiteForm) => {
     try {
       if (editing) {
-        await updateMutation.mutateAsync({ id: editing.id, data: { ...data, publicUrl: data.publicUrl || undefined, username: data.username || undefined, password: data.password || undefined, id: editing.id, isActive: editing.isActive } })
+        await updateMutation.mutateAsync({ id: editing.id, data: { ...toPayload(data), id: editing.id, isActive: editing.isActive } })
         await Swal.fire({ icon: 'success', title: 'Sitio actualizado', timer: 1500, showConfirmButton: false })
       } else {
-        await createMutation.mutateAsync({ ...data, publicUrl: data.publicUrl || undefined, username: data.username || undefined, password: data.password || undefined })
+        await createMutation.mutateAsync(toPayload(data))
         await Swal.fire({ icon: 'success', title: 'Sitio creado', timer: 1500, showConfirmButton: false })
       }
       closeModal()
-    } catch { await Swal.fire({ icon: 'error', title: 'Error', text: 'Error al guardar el sitio.' }) }
+    } catch (err: unknown) {
+      await Swal.fire({ icon: 'error', title: 'Error', text: extractApiError(err) ?? 'Error al guardar el sitio.' })
+    }
   }
 
   const handleToggleActive = async (site: DeploySite) => {
-    try { await updateMutation.mutateAsync({ id: site.id, data: { code: site.code, name: site.name, environmentId: site.environmentId, targetType: site.targetType, rootPath: site.rootPath, publicUrl: site.publicUrl ?? undefined, username: site.username ?? undefined, id: site.id, isActive: !site.isActive } }) }
-    catch { await Swal.fire({ icon: 'error', title: 'Error', text: 'Error al actualizar el sitio.' }) }
+    try {
+      await updateMutation.mutateAsync({
+        id: site.id,
+        data: {
+          code: site.code, name: site.name, environmentId: site.environmentId, targetType: site.targetType,
+          rootPath: site.rootPath, publicUrl: site.publicUrl ?? undefined, username: site.username ?? undefined,
+          serverAddress: site.serverAddress ?? undefined, appPoolName: site.appPoolName ?? undefined,
+          winRmPort: site.winRmPort ?? undefined, useSsl: site.useSsl,
+          id: site.id, isActive: !site.isActive,
+        },
+      })
+    }
+    catch (err: unknown) { await Swal.fire({ icon: 'error', title: 'Error', text: extractApiError(err) ?? 'Error al actualizar el sitio.' }) }
   }
 
   const handleDelete = async (site: DeploySite) => {
@@ -96,7 +185,7 @@ export function SitesPage() {
     { key: 'code', header: 'Código', cell: (s) => <span className="font-mono text-primary-container font-medium">{s.code}</span> },
     { key: 'name', header: 'Nombre', cell: (s) => <span className="font-semibold text-on-surface">{s.name}</span> },
     { key: 'environmentName', header: 'Entorno' },
-    { key: 'targetType', header: 'Tipo', cell: (s) => <Badge variant="info">{s.targetType}</Badge> },
+    { key: 'targetType', header: 'Tipo', cell: (s) => <Badge variant="info">{TARGET_TYPE_LABELS[s.targetType] ?? s.targetType}</Badge> },
     { key: 'rootPath', header: 'Ruta Raíz', className: 'max-w-[180px] truncate', cell: (s) => <span className="font-mono text-sm">{s.rootPath}</span> },
     { key: 'publicUrl', header: 'URL', cell: (s) => s.publicUrl ? <span className="text-primary-container">{s.publicUrl}</span> : <span className="text-outline">&mdash;</span> },
     { key: 'isActive', header: 'Estado', cell: (s) => <StatusBadge status={s.isActive ? 'Activo' : 'Inactivo'} dot /> },
@@ -142,7 +231,7 @@ export function SitesPage() {
           {environments?.map((env) => <option key={env.id} value={env.id}>{env.name}</option>)}
         </Select>
         <Select value={filters.targetType ?? ''} onChange={(e) => setFilters((f) => ({ ...f, targetType: e.target.value || undefined }))} placeholder="Todos los tipos">
-          {TARGET_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+          {TARGET_TYPES.map((t) => <option key={t} value={t}>{TARGET_TYPE_LABELS[t] ?? t}</option>)}
         </Select>
         <Select value={filters.status ?? ''} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value || undefined }))} placeholder="Todos los estados">
           <option value="active">Activo</option>
@@ -171,7 +260,7 @@ export function SitesPage() {
               {environments?.map((env) => <option key={env.id} value={env.id}>{env.name}</option>)}
             </Select>
             <Select id="targetType" label="Tipo Destino *" error={errors.targetType?.message} {...register('targetType')}>
-              {TARGET_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+              {TARGET_TYPES.map((t) => <option key={t} value={t}>{TARGET_TYPE_LABELS[t] ?? t}</option>)}
             </Select>
           </div>
           <Input id="rootPath" label="Ruta Raíz *" placeholder="ej. C:\inetpub\wwwroot\miapp" error={errors.rootPath?.message} {...register('rootPath')} />
@@ -180,6 +269,28 @@ export function SitesPage() {
             <Input id="username" label="Usuario Conexión" placeholder="dominio\usuario" error={errors.username?.message} {...register('username')} />
           </div>
           <Input id="password" label={editing ? 'Contraseña (dejar vacío para mantener)' : 'Contraseña de Conexión'} type="password" placeholder="Ingrese contraseña" error={errors.password?.message} {...register('password')} />
+
+          {isRemote && (
+            <div className="space-y-4 rounded-lg border border-outline-variant bg-surface-container-low p-4">
+              <div className="flex items-center gap-2 text-body-sm font-semibold text-on-surface">
+                <span className="material-symbols-outlined text-[18px] text-primary-container">dns</span>
+                IIS remoto (WinRM)
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <Input id="serverAddress" label="Servidor (IP o host) *" placeholder="ej. 10.0.0.15" error={errors.serverAddress?.message} {...register('serverAddress')} />
+                <Input id="appPoolName" label="Application Pool *" placeholder="ej. MiAppPool" error={errors.appPoolName?.message} {...register('appPoolName')} />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <Input id="winRmPort" label="Puerto WinRM" placeholder="5986 (HTTPS) / 5985 (HTTP)" error={errors.winRmPort?.message} {...register('winRmPort')} />
+                <div className="flex items-end pb-2">
+                  <Checkbox id="useSsl" label="WinRM sobre HTTPS (5986)" error={errors.useSsl?.message} {...register('useSsl')} />
+                </div>
+              </div>
+              <p className="text-xs text-outline">
+                La ruta raíz debe ser una ruta local del servidor (ej. C:\inetpub\miapp). Se requiere WinRM habilitado y conectividad desde la API.
+              </p>
+            </div>
+          )}
           <div className="flex justify-end gap-sm border-t border-outline-variant pt-md">
             <Button type="button" variant="outline" onClick={closeModal}>Cancelar</Button>
             <Button type="submit" isLoading={createMutation.isPending || updateMutation.isPending}>
@@ -192,7 +303,7 @@ export function SitesPage() {
       <Modal open={detailOpen} onClose={() => setDetailOpen(false)} title="Detalles del Sitio" size="md">
         {viewing && (
           <dl className="divide-y divide-outline-variant">
-            {([['Código', viewing.code], ['Nombre', viewing.name], ['Entorno', viewing.environmentName], ['Tipo Destino', viewing.targetType], ['Ruta Raíz', viewing.rootPath], ['URL Pública', viewing.publicUrl ?? '—'], ['Usuario', viewing.username ?? '—'], ['Estado', viewing.isActive ? 'Activo' : 'Inactivo'], ['Creado', new Date(viewing.createdAt).toLocaleString()]] as const).map(([label, value]) => (
+            {([['Código', viewing.code], ['Nombre', viewing.name], ['Entorno', viewing.environmentName], ['Tipo Destino', TARGET_TYPE_LABELS[viewing.targetType] ?? viewing.targetType], ['Ruta Raíz', viewing.rootPath], ['URL Pública', viewing.publicUrl ?? '—'], ['Usuario', viewing.username ?? '—'], ['Servidor', viewing.serverAddress ?? '—'], ['App Pool', viewing.appPoolName ?? '—'], ['Puerto WinRM', viewing.winRmPort?.toString() ?? (viewing.targetType === 'IISRemote' ? (viewing.useSsl ? '5986' : '5985') : '—')], ['WinRM HTTPS', viewing.targetType === 'IISRemote' ? (viewing.useSsl ? 'Sí' : 'No') : '—'], ['Estado', viewing.isActive ? 'Activo' : 'Inactivo'], ['Creado', new Date(viewing.createdAt).toLocaleString()]] as const).map(([label, value]) => (
               <div key={label} className="flex justify-between py-3 text-sm">
                 <dt className="font-medium text-outline">{label}</dt>
                 <dd className="text-on-surface">{value}</dd>

@@ -15,6 +15,8 @@ public class DeploySiteConfiguration : IEntityTypeConfiguration<DeploySite>
         builder.Property(e => e.PublicUrl).HasMaxLength(500);
         builder.Property(e => e.Username).HasMaxLength(200);
         builder.Property(e => e.PasswordEncrypted).HasMaxLength(500);
+        builder.Property(e => e.ServerAddress).HasMaxLength(255);
+        builder.Property(e => e.AppPoolName).HasMaxLength(200);
         builder.Property(e => e.TargetType).HasConversion<string>().HasMaxLength(50).IsRequired();
         builder.HasIndex(e => e.Code).IsUnique();
         builder.HasOne(e => e.Environment)

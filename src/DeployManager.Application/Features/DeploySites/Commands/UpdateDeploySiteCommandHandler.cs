@@ -44,6 +44,10 @@ public class UpdateDeploySiteCommandHandler : IRequestHandler<UpdateDeploySiteCo
         site.RootPath = request.RootPath;
         site.PublicUrl = request.PublicUrl;
         site.Username = request.Username;
+        site.ServerAddress = request.ServerAddress;
+        site.AppPoolName = request.AppPoolName;
+        site.WinRmPort = request.WinRmPort;
+        site.UseSsl = request.UseSsl;
         site.IsActive = request.IsActive;
         site.UpdatedAt = DateTime.UtcNow;
 

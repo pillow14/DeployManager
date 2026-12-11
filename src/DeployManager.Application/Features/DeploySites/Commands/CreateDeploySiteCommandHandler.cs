@@ -40,7 +40,11 @@ public class CreateDeploySiteCommandHandler : IRequestHandler<CreateDeploySiteCo
             RootPath = request.RootPath,
             PublicUrl = request.PublicUrl,
             Username = request.Username,
-            PasswordEncrypted = request.Password
+            PasswordEncrypted = request.Password,
+            ServerAddress = request.ServerAddress,
+            AppPoolName = request.AppPoolName,
+            WinRmPort = request.WinRmPort,
+            UseSsl = request.UseSsl
         };
 
         await _unitOfWork.Repository<DeploySite>().AddAsync(site, cancellationToken);

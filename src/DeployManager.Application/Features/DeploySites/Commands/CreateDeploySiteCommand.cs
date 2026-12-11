@@ -12,4 +12,8 @@ public class CreateDeploySiteCommand : IRequest<Guid>
     public string? PublicUrl { get; set; }
     public string? Username { get; set; }
     public string? Password { get; set; }
+    public string? ServerAddress { get; set; }
+    public string? AppPoolName { get; set; }
+    public int? WinRmPort { get; set; }
+    public bool UseSsl { get; set; }
 }

@@ -8,6 +8,10 @@ export interface DeploySite {
   rootPath: string
   publicUrl: string | null
   username: string | null
+  serverAddress: string | null
+  appPoolName: string | null
+  winRmPort: number | null
+  useSsl: boolean
   isActive: boolean
   createdAt: string
   updatedAt: string | null
@@ -22,6 +26,10 @@ export interface CreateDeploySiteRequest {
   publicUrl?: string
   username?: string
   password?: string
+  serverAddress?: string
+  appPoolName?: string
+  winRmPort?: number
+  useSsl?: boolean
 }
 
 export interface UpdateDeploySiteRequest extends CreateDeploySiteRequest {

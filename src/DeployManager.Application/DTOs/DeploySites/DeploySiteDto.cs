@@ -11,6 +11,10 @@ public class DeploySiteDto
     public string RootPath { get; set; } = string.Empty;
     public string? PublicUrl { get; set; }
     public string? Username { get; set; }
+    public string? ServerAddress { get; set; }
+    public string? AppPoolName { get; set; }
+    public int? WinRmPort { get; set; }
+    public bool UseSsl { get; set; }
     public bool IsActive { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }

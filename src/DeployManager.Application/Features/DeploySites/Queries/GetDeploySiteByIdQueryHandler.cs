@@ -36,6 +36,10 @@ public class GetDeploySiteByIdQueryHandler : IRequestHandler<GetDeploySiteByIdQu
             RootPath = site.RootPath,
             PublicUrl = site.PublicUrl,
             Username = site.Username,
+            ServerAddress = site.ServerAddress,
+            AppPoolName = site.AppPoolName,
+            WinRmPort = site.WinRmPort,
+            UseSsl = site.UseSsl,
             IsActive = site.IsActive,
             CreatedAt = site.CreatedAt,
             UpdatedAt = site.UpdatedAt

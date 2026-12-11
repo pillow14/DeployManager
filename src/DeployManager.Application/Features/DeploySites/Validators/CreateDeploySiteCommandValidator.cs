@@ -20,7 +20,7 @@ public class CreateDeploySiteCommandValidator : AbstractValidator<CreateDeploySi
 
         RuleFor(x => x.TargetType)
             .NotEmpty().WithMessage("Target type is required.")
-            .Must(v => v is "IIS" or "AzureAppService" or "FTPS" or "UNC")
+            .Must(v => v is "IIS" or "AzureAppService" or "FTPS" or "UNC" or "IISRemote")
             .WithMessage("Invalid target type.");
 
         RuleFor(x => x.RootPath)
@@ -39,6 +39,24 @@ public class CreateDeploySiteCommandValidator : AbstractValidator<CreateDeploySi
 
         RuleFor(x => x.Username)
             .NotEmpty().WithMessage("Username is required for remote connections.")
-            .When(x => x.TargetType is "FTPS" or "UNC" or "AzureAppService");
+            .When(x => x.TargetType is "FTPS" or "UNC" or "AzureAppService" or "IISRemote");
+
+        RuleFor(x => x.ServerAddress)
+            .NotEmpty().WithMessage("Server address (IP or hostname) is required for remote IIS deployments.")
+            .MaximumLength(255)
+            .When(x => x.TargetType == "IISRemote");
+
+        RuleFor(x => x.AppPoolName)
+            .NotEmpty().WithMessage("IIS application pool name is required for remote IIS deployments.")
+            .MaximumLength(200)
+            .When(x => x.TargetType == "IISRemote");
+
+        RuleFor(x => x.Password)
+            .NotEmpty().WithMessage("Password is required for remote IIS deployments.")
+            .When(x => x.TargetType == "IISRemote");
+
+        RuleFor(x => x.WinRmPort)
+            .InclusiveBetween(1, 65535).WithMessage("WinRM port must be between 1 and 65535.")
+            .When(x => x.WinRmPort.HasValue);
     }
 }
